@@ -14,9 +14,11 @@ endif ()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 include(FetchContent)
-set(CLOVERNT_GENERATE_DTS OFF CACHE BOOL "" FORCE) # trash
+set(CLOVERNT_GENERATE_DTS OFF CACHE BOOL "" FORCE)
+set(CLOVERNT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(CloverCore
         GIT_REPOSITORY https://github.com/CloverNT/CloverCore.git
         GIT_TAG main
@@ -30,12 +32,11 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
         PREFIX "" # libfoo.so -> foo.so
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON
+        BUILD_WITH_INSTALL_RPATH ON
 )
-target_include_directories(${PROJECT_NAME} PRIVATE "${clovercore_SOURCE_DIR}/include")
 
-if (WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE CloverCore)
-else ()
+target_link_libraries(${PROJECT_NAME} PRIVATE CloverCore CloverNT::Runtime)
+if (NOT WIN32)
     target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
 endif ()
 
