@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 4.0)
 
+set(CLOVER_RUNTIME_MODE "desktop" CACHE STRING "Target CloverCore runtime mode (desktop or headless)")
+set_property(CACHE CLOVER_RUNTIME_MODE PROPERTY STRINGS desktop headless)
+
+if (CLOVER_RUNTIME_MODE STREQUAL "headless" AND WIN32)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif ()
+
+if (NOT DEFINED CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif ()
+
 set(CLOVER_MANIFEST_IN "${CMAKE_CURRENT_SOURCE_DIR}/clover.json.in")
 file(READ "${CLOVER_MANIFEST_IN}" CLOVER_MANIFEST)
 string(JSON PLUGIN_NAME GET "${CLOVER_MANIFEST}" name)
@@ -14,7 +25,17 @@ endif ()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    add_compile_options(
+            $<$<COMPILE_LANGUAGE:CXX>:/EHsc>
+            $<$<COMPILE_LANGUAGE:CXX>:/utf-8>
+            $<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>)
+    add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX)
+endif ()
 
 include(FetchContent)
 set(CLOVERNT_GENERATE_DTS OFF CACHE BOOL "" FORCE)
@@ -27,16 +48,30 @@ FetchContent_Declare(CloverCore
 )
 FetchContent_MakeAvailable(CloverCore)
 
-add_library(${PROJECT_NAME} SHARED src/main.cpp) # add your source files here
+add_library(${PROJECT_NAME} SHARED
+        src/main.cpp # add your source files here
+)
 set_target_properties(${PROJECT_NAME} PROPERTIES
         PREFIX "" # libfoo.so -> foo.so
+        C_VISIBILITY_PRESET hidden
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON
         BUILD_WITH_INSTALL_RPATH ON
 )
 
-target_link_libraries(${PROJECT_NAME} PRIVATE CloverCore CloverNT::Runtime)
-if (NOT WIN32)
+if (WIN32)
+    target_link_libraries(${PROJECT_NAME} PRIVATE CloverCore CloverNT::Runtime)
+else ()
+    target_include_directories(${PROJECT_NAME} PRIVATE
+            $<TARGET_PROPERTY:CloverCore,INTERFACE_INCLUDE_DIRECTORIES>
+    )
+    target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
+            $<TARGET_PROPERTY:CloverNT::Runtime,INTERFACE_INCLUDE_DIRECTORIES>
+    )
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+            $<TARGET_PROPERTY:CloverCore,INTERFACE_COMPILE_DEFINITIONS>
+            $<TARGET_PROPERTY:CloverNT::Runtime,INTERFACE_COMPILE_DEFINITIONS>
+    )
     target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
 endif ()
 
@@ -45,7 +80,13 @@ set(LIBCXX_ABI_NAMESPACE "__Cr")
 include("${clovercore_SOURCE_DIR}/cmake/Libc++.cmake")
 target_use_libcxx(${PROJECT_NAME})
 
-set(PLUGIN_DIST "${CMAKE_BINARY_DIR}/dist/${PROJECT_NAME}")
+# Uncomment if your plugin directly calls QQNT's exported Node.js / V8 C++ symbols in desktop mode:
+# if (CLOVER_RUNTIME_MODE STREQUAL "desktop")
+#     include("${clovercore_SOURCE_DIR}/cmake/Shim.cmake")
+#     clovernt_target_enable_shim(${PROJECT_NAME})
+# endif ()
+
+set(PLUGIN_DIST "${CMAKE_CURRENT_BINARY_DIR}/dist/${PROJECT_NAME}")
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${PLUGIN_DIST}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>" "${PLUGIN_DIST}/"
