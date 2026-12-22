@@ -18,8 +18,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CLOVER_MANIFES
 
 project(${PLUGIN_NAME} LANGUAGES C CXX)
 
-if (NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-    message(FATAL_ERROR "This plugin must be compiled with Clang (clang-cl on Windows). Current compiler: ${CMAKE_CXX_COMPILER_ID}")
+if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "This plugin must be compiled with Clang (clang-cl on Windows, AppleClang on macOS). Current compiler: ${CMAKE_CXX_COMPILER_ID}")
 endif ()
 
 set(CMAKE_CXX_STANDARD 23)
@@ -62,17 +62,22 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 if (WIN32)
     target_link_libraries(${PROJECT_NAME} PRIVATE CloverCore CloverNT::Runtime)
 else ()
+    target_link_libraries(${PROJECT_NAME} PRIVATE CloverNT::CompileOptions CloverNT::Runtime)
     target_include_directories(${PROJECT_NAME} PRIVATE
             $<TARGET_PROPERTY:CloverCore,INTERFACE_INCLUDE_DIRECTORIES>
     )
-    target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
-            $<TARGET_PROPERTY:CloverNT::Runtime,INTERFACE_INCLUDE_DIRECTORIES>
-    )
-    target_compile_definitions(${PROJECT_NAME} PRIVATE
-            $<TARGET_PROPERTY:CloverCore,INTERFACE_COMPILE_DEFINITIONS>
-            $<TARGET_PROPERTY:CloverNT::Runtime,INTERFACE_COMPILE_DEFINITIONS>
-    )
-    target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
+    if (APPLE)
+        set_target_properties(${PROJECT_NAME} PROPERTIES
+                BUILD_RPATH "@loader_path"
+                INSTALL_RPATH "@loader_path"
+        )
+        target_link_options(${PROJECT_NAME} PRIVATE
+                "LINKER:-undefined,dynamic_lookup"
+                $<$<NOT:$<CONFIG:Debug>>:LINKER:-dead_strip>
+        )
+    else ()
+        target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
+    endif ()
 endif ()
 
 set(LIBCXX_GITHUB_REPO "CloverNT/libcxx-build")
@@ -94,8 +99,16 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 
 if (WIN32)
     set(PLUGIN_PLATFORM "windows")
+elseif (APPLE)
+    set(PLUGIN_PLATFORM "macos")
 else ()
     set(PLUGIN_PLATFORM "linux")
 endif ()
 set(PLUGIN_ENTRY "${PROJECT_NAME}${CMAKE_SHARED_LIBRARY_SUFFIX}")
 configure_file("${CLOVER_MANIFEST_IN}" "${PLUGIN_DIST}/clover.json" @ONLY)
+
+if (APPLE)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND /usr/bin/codesign --force --sign - --timestamp=none "${PLUGIN_DIST}/${PLUGIN_ENTRY}"
+            VERBATIM)
+endif ()

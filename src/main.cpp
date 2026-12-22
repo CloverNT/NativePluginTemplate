@@ -1,4 +1,5 @@
 #include <CloverNT/API/CloverNT.hpp>
+#include <CloverNT/API/Events/BuiltInEvents.hpp>
 #include <CloverNT/API/Memory/Memory.hpp>
 
 #include <format>
@@ -25,7 +26,7 @@ public:
 
         logger().info("loaded from {} (mode={}, qq={})", directory().string(), hostEnv.mode, hostEnv.qqVersion);
 
-        if (const auto host = Memory::findModule()) {
+        if (const auto host = Memory::FindModule()) {
             logger().info("host module '{}' @ {:#x}, {} bytes", host->name(), host->base(), host->size());
         }
 
